@@ -131,7 +131,7 @@
           <div id="spending-group-list" class="spending-group-grid"></div>
         </section>
 
-        <section class="insights-grid" aria-label="Spending insights">
+        <section class="insights-grid" aria-label="Income and spending insights">
           <article class="panel spending-panel">
             <div class="panel-heading">
               <div><p class="eyebrow">WHERE IT GOES</p><h2>Spending by category</h2></div>
@@ -150,34 +150,24 @@
               <div id="category-tooltip" class="category-tooltip" role="tooltip" hidden></div>
             </div>
           </article>
-        </section>
-
-        <section class="panel cashflow-panel" aria-labelledby="cashflow-title">
-          <div class="panel-heading">
-            <div><p class="eyebrow">CASH FLOW TREND</p><h2 id="cashflow-title">Income &amp; spending over time</h2></div>
-            <div class="cashflow-tools">
-              <label class="cashflow-granularity">
-                <span>Group by</span>
-                <select id="cashflow-granularity" aria-label="Group cash flow chart by">
-                  <option value="auto">Automatic</option>
-                  <option value="day">Day</option>
-                  <option value="week">Week</option>
-                  <option value="month">Month</option>
-                  <option value="quarter">Quarter</option>
-                  <option value="year">Year</option>
-                </select>
-              </label>
-              <div class="cashflow-legend" aria-label="Chart legend">
-                <span><i class="cashflow-legend-income" aria-hidden="true"></i>Income</span>
-                <span><i class="cashflow-legend-expense" aria-hidden="true"></i>Spending</span>
-              </div>
+          <article class="panel spending-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">WHERE IT COMES FROM</p><h2>Income by category</h2></div>
+              <span class="panel-kicker">SAME PERIOD</span>
             </div>
-          </div>
-          <div class="cashflow-chart-wrap">
-            <svg id="cashflow-chart" class="cashflow-chart" viewBox="0 0 760 240" role="img" aria-label="Income and spending over time"></svg>
-            <p id="cashflow-empty" class="chart-empty" hidden>No included transactions in this period.</p>
-            <p id="cashflow-note" class="cashflow-note" hidden></p>
-          </div>
+            <div class="chart-layout">
+              <div class="donut-wrap">
+                <svg id="income-donut" viewBox="0 0 200 200" role="img" aria-label="Income by category chart">
+                  <circle class="donut-track" cx="100" cy="100" r="78"></circle>
+                  <g id="income-donut-segments"></g>
+                  <text id="income-donut-total" x="100" y="97" class="donut-total">0 zł</text>
+                  <text x="100" y="115" class="donut-caption">RECEIVED</text>
+                </svg>
+              </div>
+              <div id="income-category-legend" class="category-legend"></div>
+              <div id="income-category-tooltip" class="category-tooltip" role="tooltip" hidden></div>
+            </div>
+          </article>
         </section>
 
         <section id="transactions" class="panel transactions-panel" aria-labelledby="transactions-title">
@@ -190,7 +180,7 @@
               <summary id="category-filter-summary">All categories</summary>
               <div class="category-filter-menu">
                 <input id="category-filter-search" class="category-filter-search" type="search" placeholder="Search categories..." aria-label="Search categories">
-                <button id="clear-category-filter" class="clear-category-filter" type="button">Clear filter</button>
+                <button id="clear-category-filter" class="clear-category-filter" type="button">Clear filters</button>
                 <div id="category-filter-options" class="category-filter-options"></div>
                 <p id="category-filter-empty" class="category-filter-empty" hidden>No matching categories.</p>
               </div>

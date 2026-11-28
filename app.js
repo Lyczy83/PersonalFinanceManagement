@@ -87,6 +87,10 @@
     donutTotal: document.querySelector('#donut-total'),
     legend: document.querySelector('#category-legend'),
     categoryTooltip: document.querySelector('#category-tooltip'),
+    incomeSegments: document.querySelector('#income-donut-segments'),
+    incomeDonutTotal: document.querySelector('#income-donut-total'),
+    incomeLegend: document.querySelector('#income-category-legend'),
+    incomeCategoryTooltip: document.querySelector('#income-category-tooltip'),
     categoryTransactionsDialog: document.querySelector('#category-transactions-dialog'),
     categoryTransactionsTitle: document.querySelector('#category-transactions-title'),
     categoryTransactionsSummary: document.querySelector('#category-transactions-summary'),
@@ -593,24 +597,31 @@
       ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   }
 
-  function renderChart(items) {
+  function renderChart(items, direction = 'expense') {
+    const chart = direction === 'income'
+      ? { segments: el.incomeSegments, total: el.incomeDonutTotal, legend: el.incomeLegend, tooltip: el.incomeCategoryTooltip }
+      : { segments: el.segments, total: el.donutTotal, legend: el.legend, tooltip: el.categoryTooltip };
     const totals = new Map();
     items.forEach(item => partsOf(item).forEach(part => {
-      if (part.amount < 0) totals.set(part.category, (totals.get(part.category) || 0) + Math.abs(part.amount));
+      if (direction === 'income' ? part.amount > 0 : part.amount < 0) {
+        totals.set(part.category, (totals.get(part.category) || 0) + Math.abs(part.amount));
+      }
     }));
     const entries = [...totals.entries()].sort((a, b) => b[1] - a[1]);
     const sum = entries.reduce((result, [, amount]) => result + amount, 0);
-    el.segments.replaceChildren();
-    el.legend.replaceChildren();
-    el.donutTotal.textContent = sum >= 10000
+    chart.segments.replaceChildren();
+    chart.legend.replaceChildren();
+    chart.total.textContent = sum >= 10000
       ? `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 }).format(sum / 1000)} tys. zł`
       : currency.format(sum);
     if (!sum) {
-      el.categoryTooltip.hidden = true;
+      chart.tooltip.hidden = true;
       const empty = document.createElement('p');
       empty.className = 'chart-empty';
-      empty.textContent = 'Spending categories will appear here once you import transactions.';
-      el.legend.append(empty);
+      empty.textContent = direction === 'income'
+        ? 'Income categories will appear here once you import transactions.'
+        : 'Spending categories will appear here once you import transactions.';
+      chart.legend.append(empty);
       return;
     }
     const circumference = 2 * Math.PI * 78;
@@ -632,17 +643,17 @@
       circle.dataset.category = category;
       circle.append(document.createElementNS('http://www.w3.org/2000/svg', 'title'));
       circle.lastElementChild.textContent = `${category}: ${money(amount)} (${(amount / sum * 100).toFixed(1)}%)`;
-      circle.addEventListener('pointerenter', event => showCategoryTooltip(category, amount, sum, circle, event));
-      circle.addEventListener('pointerleave', () => clearCategoryTooltip());
-      circle.addEventListener('focus', () => showCategoryTooltip(category, amount, sum, circle));
-      circle.addEventListener('blur', () => clearCategoryTooltip());
-      circle.addEventListener('click', () => openCategoryTransactions(category));
+      circle.addEventListener('pointerenter', event => showCategoryTooltip(category, amount, sum, circle, chart, event));
+      circle.addEventListener('pointerleave', () => clearCategoryTooltip(chart));
+      circle.addEventListener('focus', () => showCategoryTooltip(category, amount, sum, circle, chart));
+      circle.addEventListener('blur', () => clearCategoryTooltip(chart));
+      circle.addEventListener('click', () => openCategoryTransactions(category, direction));
       circle.addEventListener('keydown', event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        openCategoryTransactions(category);
+        openCategoryTransactions(category, direction);
       });
-      el.segments.append(circle);
+      chart.segments.append(circle);
       offset += length;
 
       const row = document.createElement('div');
@@ -652,15 +663,15 @@
       row.setAttribute('role', 'button');
       row.setAttribute('aria-haspopup', 'dialog');
       row.setAttribute('aria-label', `${category}: ${money(amount)}, ${(amount / sum * 100).toFixed(1)}%`);
-      row.addEventListener('pointerenter', event => showCategoryTooltip(category, amount, sum, row, event));
-      row.addEventListener('pointerleave', () => clearCategoryTooltip());
-      row.addEventListener('focus', () => showCategoryTooltip(category, amount, sum, row));
-      row.addEventListener('blur', () => clearCategoryTooltip());
-      row.addEventListener('click', () => openCategoryTransactions(category));
+      row.addEventListener('pointerenter', event => showCategoryTooltip(category, amount, sum, row, chart, event));
+      row.addEventListener('pointerleave', () => clearCategoryTooltip(chart));
+      row.addEventListener('focus', () => showCategoryTooltip(category, amount, sum, row, chart));
+      row.addEventListener('blur', () => clearCategoryTooltip(chart));
+      row.addEventListener('click', () => openCategoryTransactions(category, direction));
       row.addEventListener('keydown', event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        openCategoryTransactions(category);
+        openCategoryTransactions(category, direction);
       });
       const dot = document.createElement('span');
       dot.className = 'legend-dot';
@@ -672,17 +683,17 @@
       value.className = 'legend-amount';
       value.textContent = `${money(amount)} · ${(amount / sum * 100).toFixed(1)}%`;
       row.append(dot, name, value);
-      el.legend.append(row);
+      chart.legend.append(row);
     });
   }
 
-  function openCategoryTransactions(category) {
+  function openCategoryTransactions(category, direction = 'expense') {
     const matches = visibleTransactions()
       .filter(item => !item.excludedFromAnalysis)
       .map(item => ({
         item,
         amount: partsOf(item)
-          .filter(part => part.category === category && part.amount < 0)
+          .filter(part => part.category === category && (direction === 'income' ? part.amount > 0 : part.amount < 0))
           .reduce((total, part) => total + Math.abs(part.amount), 0)
       }))
       .filter(match => match.amount > 0)
@@ -713,7 +724,7 @@
         details.append(description, date);
         const value = document.createElement('strong');
         value.className = 'category-transaction-amount';
-        value.textContent = `−${money(amount)}`;
+        value.textContent = `${direction === 'income' ? '+' : '−'}${money(amount)}`;
         row.append(details, value);
         el.categoryTransactionsList.append(row);
       });
@@ -721,31 +732,31 @@
     el.categoryTransactionsDialog.showModal();
   }
 
-  function showCategoryTooltip(category, amount, total, target, event) {
+  function showCategoryTooltip(category, amount, total, target, chart, event) {
     const percentage = (amount / total * 100).toFixed(1);
-    el.categoryTooltip.textContent = `${category} · ${money(amount)} · ${percentage}%`;
-    el.categoryTooltip.hidden = false;
-    const host = el.categoryTooltip.parentElement.getBoundingClientRect();
+    chart.tooltip.textContent = `${category} · ${money(amount)} · ${percentage}%`;
+    chart.tooltip.hidden = false;
+    const host = chart.tooltip.parentElement.getBoundingClientRect();
     const anchor = target.getBoundingClientRect();
     const pointerX = event ? event.clientX - host.left + 12 : anchor.left - host.left + anchor.width / 2;
     const pointerY = event ? event.clientY - host.top + 12 : anchor.top - host.top;
-    el.categoryTooltip.style.left = `${Math.max(4, Math.min(pointerX, host.width - el.categoryTooltip.offsetWidth - 4))}px`;
-    el.categoryTooltip.style.top = `${Math.max(4, Math.min(pointerY, host.height - el.categoryTooltip.offsetHeight - 4))}px`;
-    [...el.segments.querySelectorAll('.donut-segment')].forEach(segment => {
+    chart.tooltip.style.left = `${Math.max(4, Math.min(pointerX, host.width - chart.tooltip.offsetWidth - 4))}px`;
+    chart.tooltip.style.top = `${Math.max(4, Math.min(pointerY, host.height - chart.tooltip.offsetHeight - 4))}px`;
+    [...chart.segments.querySelectorAll('.donut-segment')].forEach(segment => {
       segment.classList.toggle('active', segment.dataset.category === category);
       segment.classList.toggle('dimmed', segment.dataset.category !== category);
     });
-    [...el.legend.querySelectorAll('.legend-row')].forEach(row => {
+    [...chart.legend.querySelectorAll('.legend-row')].forEach(row => {
       row.classList.toggle('active', row.dataset.category === category);
       row.classList.toggle('dimmed', row.dataset.category !== category);
     });
   }
 
-  function clearCategoryTooltip() {
-    el.categoryTooltip.hidden = true;
-    [...el.segments.querySelectorAll('.donut-segment')].forEach(segment =>
+  function clearCategoryTooltip(chart = { segments: el.segments, legend: el.legend, tooltip: el.categoryTooltip }) {
+    chart.tooltip.hidden = true;
+    [...chart.segments.querySelectorAll('.donut-segment')].forEach(segment =>
       segment.classList.remove('active', 'dimmed'));
-    [...el.legend.querySelectorAll('.legend-row')].forEach(row =>
+    [...chart.legend.querySelectorAll('.legend-row')].forEach(row =>
       row.classList.remove('active', 'dimmed'));
   }
 
@@ -1195,10 +1206,15 @@
 
   function clearCategoryFilters() {
     selectedCategoryFilters.clear();
+    categoryFilterQuery = '';
+    el.categoryFilterSearch.value = '';
+    el.categoryFilter.open = false;
     [...el.categoryFilterOptions.querySelectorAll('input[type="checkbox"]')]
       .forEach(checkbox => { checkbox.checked = false; });
+    renderCategoryFilterOptions();
     updateCategoryFilterSummary();
     renderTransactions(sortedTransactions(displayTransactions(visibleTransactions())));
+    el.categoryFilterSummary.focus();
   }
 
   function selectVisibleCategoryFilters() {
@@ -1593,7 +1609,7 @@
     el.net.classList.toggle('negative', income < expense);
     renderSpendingGroups(items);
     renderChart(analyzedItems);
-    renderCashflowChart(analyzedItems);
+    renderChart(analyzedItems, 'income');
     renderCategoryFilterOptions();
     renderTransactions(sortedTransactions(displayTransactions(filteredTransactions(items))));
     renderSavedAnalysisList();
@@ -2775,7 +2791,6 @@
     selectedPeriod = el.periodSelect.value;
     render();
   });
-  el.cashflowGranularity.addEventListener('change', render);
   el.rangeStart.value = customStart;
   el.rangeEnd.value = customEnd;
   el.rangeStart.addEventListener('change', applyCustomRange);
