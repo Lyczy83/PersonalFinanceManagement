@@ -73,6 +73,15 @@
                 <option value="custom">Custom range</option>
               </select>
             </label>
+            <label id="erste-product-control" class="period-select" hidden>
+              <span>Produkt Erste</span>
+              <select id="erste-product-filter" aria-label="Filter Erste product">
+                <option value="all">Wszystko</option>
+                <option value="account">Konto</option>
+                <option value="credit_card">Karta kredytowa</option>
+                <option value="unassigned">Nieprzypisane</option>
+              </select>
+            </label>
             <div id="custom-range" class="custom-range" hidden>
               <label>From <input id="range-start" type="date"></label>
               <label>To <input id="range-end" type="date"></label>
@@ -102,6 +111,15 @@
             <p id="expense-total" class="metric-value">0,00 zł</p>
             <p id="expense-caption" class="metric-caption">Spending this month</p>
           </article>
+        </section>
+
+        <section class="panel saved-analysis-panel" aria-labelledby="saved-analysis-heading">
+          <div class="panel-heading">
+            <div><p class="eyebrow">ARCHIWUM</p><h2 id="saved-analysis-heading">Zapisane analizy</h2></div>
+            <button id="save-analysis" class="button button-primary" type="button">Zapisz wynik tego okresu</button>
+          </div>
+          <p class="saved-analysis-help">Zapis obejmuje dokładny zakres dat oraz kopię wszystkich transakcji z okresu i ich statusów uwzględnienia, niezależnie od filtrów listy. Kolejne zapisy tego samego zakresu tworzą osobne wersje.</p>
+          <div id="saved-analysis-list" class="saved-analysis-list"></div>
         </section>
 
         <section id="spending-groups" class="panel spending-groups-panel" aria-label="BNP spending groups" hidden>
@@ -165,21 +183,9 @@
         <section id="transactions" class="panel transactions-panel" aria-labelledby="transactions-title">
           <div class="panel-heading transactions-heading">
             <div><p class="eyebrow">YOUR ACTIVITY</p><h2 id="transactions-title">Transactions <span id="transaction-count" class="count-badge">0</span></h2></div>
-            <p class="table-hint">Filter, sort, categorize, or split your transactions.</p>
+            <p class="table-hint">Categorize, split, or link Erste transactions.</p>
           </div>
           <div class="transaction-controls">
-            <label class="transaction-control transaction-sort">
-              <span>Sort by</span>
-              <select id="transaction-sort" aria-label="Sort transactions">
-                <option value="date-desc">Date: newest first</option>
-                <option value="date-asc">Date: oldest first</option>
-                <option value="description-asc">Description: A–Z</option>
-                <option value="description-desc">Description: Z–A</option>
-                <option value="category-asc">Category: A–Z</option>
-                <option value="amount-desc">Amount: highest first</option>
-                <option value="amount-asc">Amount: lowest first</option>
-              </select>
-            </label>
             <details id="category-filter" class="category-filter">
               <summary id="category-filter-summary">All categories</summary>
               <div class="category-filter-menu">
@@ -252,6 +258,36 @@
         <button id="save-import-review" class="button button-primary" type="button">Save categories</button>
       </div>
     </dialog>
+    <dialog id="import-product-dialog" class="split-dialog import-product-dialog">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">IMPORT ERSTE</p><h2>Wybierz produkt</h2></div>
+        <button id="close-product-import" class="icon-button close-button" type="button" aria-label="Zamknij">×</button>
+      </div>
+      <p class="category-help">Wskaż, czy plik zawiera operacje z konta, czy karty kredytowej. Wybór zostanie przypisany importowanym transakcjom.</p>
+      <p id="product-import-filename" class="product-import-filename"></p>
+      <label class="product-import-select">
+        <span>Produkt</span>
+        <select id="product-import-choice">
+          <option value="">Nie przypisuj teraz</option>
+          <option value="account">Konto</option>
+          <option value="credit_card">Karta kredytowa</option>
+        </select>
+      </label>
+      <div class="dialog-actions">
+        <button id="cancel-product-import" class="button button-secondary" type="button">Anuluj import</button>
+        <button id="confirm-product-import" class="button button-primary" type="button">Importuj</button>
+      </div>
+    </dialog>
+    <dialog id="link-dialog" class="split-dialog link-dialog">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">POWIĄZANIE ERSTE</p><h2 id="link-dialog-title">Wybierz transakcję</h2></div>
+        <button id="close-link-dialog" class="icon-button close-button" type="button" aria-label="Zamknij">×</button>
+      </div>
+      <p id="link-dialog-help" class="category-help">Ręcznie wybierz odpowiadającą transakcję. Powiązanie jest informacyjne i nie zmienia sum analizy.</p>
+      <input id="link-search" class="category-filter-search" type="search" placeholder="Szukaj transakcji..." aria-label="Szukaj transakcji do powiązania">
+      <div id="link-candidates" class="link-candidates"></div>
+      <p id="link-candidates-empty" class="category-filter-empty" hidden>Brak pasujących transakcji.</p>
+    </dialog>
     <dialog id="duplicate-dialog" class="split-dialog duplicate-dialog">
       <div class="dialog-heading">
         <div><p class="eyebrow">IMPORT CHECK</p><h2>Skipped duplicates</h2></div>
@@ -267,6 +303,28 @@
       </div>
       <p id="category-transactions-summary" class="category-help"></p>
       <div id="category-transactions-list" class="category-transactions-list"></div>
+    </dialog>
+    <dialog id="saved-analysis-dialog" class="split-dialog saved-analysis-dialog">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">ZAPISANY WYNIK</p><h2 id="saved-analysis-title"></h2></div>
+        <button id="close-saved-analysis" class="icon-button close-button" type="button" aria-label="Zamknij">×</button>
+      </div>
+      <p class="saved-analysis-freeze-note">To archiwalna kopia. Późniejsze zmiany transakcji nie wpływają na ten wynik.</p>
+      <div id="saved-analysis-summary" class="saved-analysis-summary"></div>
+      <div id="saved-analysis-categories" class="saved-analysis-category-list"></div>
+      <div id="saved-analysis-transactions" class="saved-analysis-transactions"></div>
+    </dialog>
+    <dialog id="delete-dialog" class="split-dialog delete-dialog">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">POTWIERDŹ USUNIĘCIE</p><h2>Czy usunąć transakcję?</h2></div>
+      </div>
+      <p id="delete-description" class="delete-description"></p>
+      <p id="delete-amount" class="delete-amount"></p>
+      <p class="delete-warning">Tej operacji nie można cofnąć. Zapisane analizy pozostaną bez zmian.</p>
+      <div class="dialog-actions">
+        <button id="cancel-delete" class="button button-secondary" type="button">Anuluj</button>
+        <button id="confirm-delete" class="button button-danger" type="button">Usuń transakcję</button>
+      </div>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>

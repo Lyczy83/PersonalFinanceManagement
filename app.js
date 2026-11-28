@@ -7,21 +7,18 @@
   const COLORS = ['#4b9b70', '#e3a34f', '#718bd0', '#db7865', '#9c78bf', '#49a9a3', '#d080a0', '#91a34f', '#db8a4c', '#78909b'];
   const DEFAULT_CATEGORIES = ['Food & dining', 'Transport', 'Shopping', 'Home', 'Health', 'Bills', 'Travel', 'Income', 'Entertainment', 'Other', 'Uncategorized'];
   const BUDGET_IDS = ['erste', 'bnp'];
+  const ERSTE_PRODUCTS = ['account', 'credit_card'];
   const BNP_SPENDING_GROUPS = [
-    { id: 'fixed', name: 'Stałe koszty + Nala' },
-    { id: 'ike', name: 'IKE' },
+    { id: 'fixed', name: 'Stałe koszty' },
     { id: 'rehab', name: 'Rehabilitacja + basen' },
     { id: 'therapy', name: 'Terapia' },
-    { id: 'variable', name: 'Bieżące wydatki' },
-    { id: 'mother', name: 'Przelew do mamy' }
+    { id: 'variable', name: 'Bieżące wydatki' }
   ];
   const DEFAULT_BNP_GROUP_TARGETS = {
-    fixed: 6000,
-    ike: 500,
+    fixed: 6500,
     rehab: 1000,
     therapy: 1400,
-    variable: 3000,
-    mother: null
+    variable: 3000
   };
   const DEFAULT_BNP_CATEGORY_GROUPS = {
     'Nala': 'fixed',
@@ -29,11 +26,10 @@
     'Spłata kredytu': 'fixed',
     'Sprzątanie': 'fixed',
     'Ubezpieczenia': 'fixed',
-    'Zlecenie stałe': 'ike',
+    'Zlecenie stałe': 'fixed',
     'Rehabilitacja': 'rehab',
     'Terapia': 'therapy',
-    'Zakupy domowe': 'variable',
-    'Przelew wychodzący': 'mother'
+    'Zakupy domowe': 'variable'
   };
   const currency = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN' });
 
@@ -43,6 +39,8 @@
     file: document.querySelector('#file-input'),
     budgetErste: document.querySelector('#budget-erste'),
     budgetBnp: document.querySelector('#budget-bnp'),
+    ersteProductControl: document.querySelector('#erste-product-control'),
+    ersteProductFilter: document.querySelector('#erste-product-filter'),
     previous: document.querySelector('#previous-month'),
     next: document.querySelector('#next-month'),
     month: document.querySelector('#month-label'),
@@ -67,6 +65,18 @@
     closeImportReview: document.querySelector('#close-import-review'),
     skipImportReview: document.querySelector('#skip-import-review'),
     saveImportReview: document.querySelector('#save-import-review'),
+    importProductDialog: document.querySelector('#import-product-dialog'),
+    productImportFilename: document.querySelector('#product-import-filename'),
+    productImportChoice: document.querySelector('#product-import-choice'),
+    confirmProductImport: document.querySelector('#confirm-product-import'),
+    closeProductImport: document.querySelector('#close-product-import'),
+    cancelProductImport: document.querySelector('#cancel-product-import'),
+    linkDialog: document.querySelector('#link-dialog'),
+    linkDialogTitle: document.querySelector('#link-dialog-title'),
+    linkSearch: document.querySelector('#link-search'),
+    linkCandidates: document.querySelector('#link-candidates'),
+    linkCandidatesEmpty: document.querySelector('#link-candidates-empty'),
+    closeLinkDialog: document.querySelector('#close-link-dialog'),
     net: document.querySelector('#net-total'),
     income: document.querySelector('#income-total'),
     incomeCaption: document.querySelector('#income-caption'),
@@ -82,6 +92,14 @@
     categoryTransactionsSummary: document.querySelector('#category-transactions-summary'),
     categoryTransactionsList: document.querySelector('#category-transactions-list'),
     closeCategoryTransactions: document.querySelector('#close-category-transactions'),
+    saveAnalysis: document.querySelector('#save-analysis'),
+    savedAnalysisList: document.querySelector('#saved-analysis-list'),
+    savedAnalysisDialog: document.querySelector('#saved-analysis-dialog'),
+    savedAnalysisTitle: document.querySelector('#saved-analysis-title'),
+    savedAnalysisSummary: document.querySelector('#saved-analysis-summary'),
+    savedAnalysisCategories: document.querySelector('#saved-analysis-categories'),
+    savedAnalysisTransactions: document.querySelector('#saved-analysis-transactions'),
+    closeSavedAnalysis: document.querySelector('#close-saved-analysis'),
     cashflowChart: document.querySelector('#cashflow-chart'),
     cashflowEmpty: document.querySelector('#cashflow-empty'),
     cashflowGranularity: document.querySelector('#cashflow-granularity'),
@@ -89,7 +107,6 @@
     list: document.querySelector('#transaction-list'),
     transactionSummary: document.querySelector('#transaction-summary'),
     count: document.querySelector('#transaction-count'),
-    transactionSort: document.querySelector('#transaction-sort'),
     categoryFilter: document.querySelector('#category-filter'),
     categoryFilterSummary: document.querySelector('#category-filter-summary'),
     categoryFilterSearch: document.querySelector('#category-filter-search'),
@@ -114,6 +131,11 @@
     addSplit: document.querySelector('#add-split-row'),
     closeSplit: document.querySelector('#close-split'),
     cancelSplit: document.querySelector('#cancel-split'),
+    deleteDialog: document.querySelector('#delete-dialog'),
+    deleteDescription: document.querySelector('#delete-description'),
+    deleteAmount: document.querySelector('#delete-amount'),
+    cancelDelete: document.querySelector('#cancel-delete'),
+    confirmDelete: document.querySelector('#confirm-delete'),
     toast: document.querySelector('#toast')
   };
 
@@ -126,9 +148,13 @@
   let selectedCategoryFilters = new Set();
   let categoryFilterQuery = '';
   let activeSplitId = null;
+  let pendingDeleteId = null;
   let toastTimer = 0;
   let dataRevision = 0;
   let pendingImportReview = [];
+  let pendingErsteImport = null;
+  let activeLinkTransactionId = null;
+  let selectedErsteProduct = 'all';
   let budgets = { erste: emptyBudgetData(), bnp: emptyBudgetData('bnp') };
   let selectedBudgetId = 'erste';
   let transactions = budgets[selectedBudgetId].transactions;
@@ -145,6 +171,8 @@
       (item.categorySource === undefined || typeof item.categorySource === 'string') &&
       (item.sourceFile === undefined || typeof item.sourceFile === 'string') &&
       (item.sourceRow === undefined || Number.isInteger(item.sourceRow)) &&
+      (item.product === undefined || item.product === null || ERSTE_PRODUCTS.includes(item.product)) &&
+      (item.linkedTransactionId === undefined || typeof item.linkedTransactionId === 'string') &&
       (item.excludedFromAnalysis === undefined || typeof item.excludedFromAnalysis === 'boolean') &&
       (item.unnecessary === undefined || typeof item.unnecessary === 'boolean') &&
       (!item.splits || (Array.isArray(item.splits) && item.splits.every(part =>
@@ -162,15 +190,24 @@
     if (budgetId === 'bnp') {
       Object.entries(DEFAULT_BNP_GROUP_TARGETS).forEach(([groupId, target]) => {
         const savedTarget = saved.groupTargets && saved.groupTargets[groupId];
-        groupTargets[groupId] = savedTarget === null || (typeof savedTarget === 'number' &&
-          Number.isFinite(savedTarget) && savedTarget >= 0) ? savedTarget : target;
+        const validSavedTarget = typeof savedTarget === 'number' &&
+          Number.isFinite(savedTarget) && savedTarget >= 0;
+        const savedIkeTarget = groupId === 'fixed' && saved.groupTargets &&
+          typeof saved.groupTargets.ike === 'number' &&
+          Number.isFinite(saved.groupTargets.ike) && saved.groupTargets.ike >= 0
+          ? saved.groupTargets.ike : 0;
+        groupTargets[groupId] = validSavedTarget
+          ? savedTarget + savedIkeTarget
+          : savedTarget === null ? null : target;
       });
       const savedCategoryGroups = saved.categoryGroups &&
         typeof saved.categoryGroups === 'object' && !Array.isArray(saved.categoryGroups)
         ? saved.categoryGroups : DEFAULT_BNP_CATEGORY_GROUPS;
       Object.entries(savedCategoryGroups).forEach(([category, groupId]) => {
-        if (typeof category === 'string' && (groupId === null || groupIds.has(groupId))) {
-          categoryGroups[category] = groupId;
+        if (typeof category === 'string' && (groupId === null || groupIds.has(groupId) ||
+          groupId === 'ike' || groupId === 'mother')) {
+          categoryGroups[category] = groupId === 'ike' ? 'fixed'
+            : groupId === 'mother' ? null : groupId;
         }
       });
     }
@@ -180,8 +217,39 @@
       duplicates: Array.isArray(saved.duplicates) ? saved.duplicates.filter(isValidTransaction) : [],
       dismissedDuplicates: Array.isArray(saved.dismissedDuplicates)
         ? saved.dismissedDuplicates.filter(value => typeof value === 'string') : [],
+      savedAnalyses: Array.isArray(saved.savedAnalyses)
+        ? saved.savedAnalyses.filter(isValidSavedAnalysis).map(normalizeSavedAnalysis) : [],
       groupTargets,
       categoryGroups
+    };
+  }
+
+  function isValidSavedAnalysis(analysis) {
+    return analysis && typeof analysis.id === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(analysis.start) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(analysis.end) &&
+      typeof analysis.createdAt === 'string' && Array.isArray(analysis.transactions) &&
+      analysis.transactions.every(isValidTransaction);
+  }
+
+  function normalizeSavedAnalysis(analysis) {
+    const categoryGroups = analysis.categoryGroups &&
+      typeof analysis.categoryGroups === 'object' && !Array.isArray(analysis.categoryGroups)
+      ? analysis.categoryGroups : {};
+    const groupTargets = analysis.groupTargets &&
+      typeof analysis.groupTargets === 'object' && !Array.isArray(analysis.groupTargets)
+      ? analysis.groupTargets : {};
+    return {
+      id: analysis.id,
+      start: analysis.start,
+      end: analysis.end,
+      createdAt: analysis.createdAt,
+      transactions: analysis.transactions,
+      productFilter: ['all', 'account', 'credit_card', 'unassigned'].includes(analysis.productFilter)
+        ? analysis.productFilter : 'all',
+      categoryGroups,
+      groupTargets,
+      groupNames: Array.isArray(analysis.groupNames) ? analysis.groupNames : []
     };
   }
 
@@ -233,6 +301,7 @@
       categories: [...DEFAULT_CATEGORIES],
       duplicates: [],
       dismissedDuplicates: [],
+      savedAnalyses: [],
       groupTargets: budgetId === 'bnp' ? { ...DEFAULT_BNP_GROUP_TARGETS } : {},
       categoryGroups: budgetId === 'bnp' ? { ...DEFAULT_BNP_CATEGORY_GROUPS } : {}
     };
@@ -299,7 +368,8 @@
     nextCategories,
     nextDuplicates = duplicateCandidates,
     nextDismissedDuplicates = dismissedDuplicates,
-    nextCategoryGroups = budgets[selectedBudgetId].categoryGroups
+    nextCategoryGroups = budgets[selectedBudgetId].categoryGroups,
+    nextSavedAnalyses = budgets[selectedBudgetId].savedAnalyses
   ) {
     const nextBudgets = {
       ...budgets,
@@ -309,7 +379,8 @@
         categories: nextCategories,
         duplicates: nextDuplicates,
         dismissedDuplicates: nextDismissedDuplicates,
-        categoryGroups: nextCategoryGroups
+        categoryGroups: nextCategoryGroups,
+        savedAnalyses: nextSavedAnalyses
       }
     };
     try {
@@ -449,11 +520,22 @@
   }
 
   function money(amount) { return currency.format(amount); }
+  function productLabel(product) {
+    return product === 'account' ? 'Konto'
+      : product === 'credit_card' ? 'Karta kredytowa'
+      : product === 'unassigned' ? 'Nieprzypisane'
+      : 'Wszystko';
+  }
+
   function periodRange() {
     if (selectedPeriod === 'custom') return { start: customStart, end: customEnd };
     if (selectedPeriod === 'all') {
       const dates = transactions.map(item => item.date).sort();
-      return { start: dates[0] || `${selectedMonth}-01`, end: dates[dates.length - 1] || `${selectedMonth}-31` };
+      const lastDay = new Date(Number(selectedMonth.slice(0, 4)), Number(selectedMonth.slice(5, 7)), 0).getDate();
+      return {
+        start: dates[0] || `${selectedMonth}-01`,
+        end: dates[dates.length - 1] || `${selectedMonth}-${String(lastDay).padStart(2, '0')}`
+      };
     }
     const date = new Date(`${selectedMonth}-01T12:00:00`);
     const firstMonth = selectedPeriod === 'year' ? 0
@@ -466,7 +548,9 @@
   }
   function visibleTransactions() {
     const { start, end } = periodRange();
-    return transactions.filter(item => item.date >= start && item.date <= end);
+    return transactions.filter(item => item.date >= start && item.date <= end &&
+      (selectedBudgetId !== 'erste' || selectedErsteProduct === 'all' ||
+        (selectedErsteProduct === 'unassigned' ? !item.product : item.product === selectedErsteProduct)));
   }
   function displayTransactions(items) {
     return hideExcluded ? items.filter(item => !item.excludedFromAnalysis) : items;
@@ -494,6 +578,15 @@
       return comparison ? comparison * multiplier
         : b.date.localeCompare(a.date) || a.description.localeCompare(b.description, 'pl', { sensitivity: 'base' });
     });
+  }
+  function toggleTransactionSort(field) {
+    const [activeField, activeDirection] = selectedSort.split('-');
+    const defaultDirection = field === 'date' || field === 'amount' ? 'desc' : 'asc';
+    const direction = activeField === field
+      ? activeDirection === 'asc' ? 'desc' : 'asc'
+      : defaultDirection;
+    selectedSort = `${field}-${direction}`;
+    renderTransactions(sortedTransactions(displayTransactions(filteredTransactions(visibleTransactions()))));
   }
   function id() {
     return typeof crypto !== 'undefined' && crypto.randomUUID
@@ -877,6 +970,8 @@
       const title = document.createElement('strong');
       title.textContent = allHidden
         ? 'All excluded transactions are hidden.'
+        : selectedBudgetId === 'erste' && selectedErsteProduct !== 'all'
+        ? 'No transactions match this Erste product.'
         : selectedCategoryFilters.size
         ? 'No transactions match these categories.'
         : 'Your story starts with a file.';
@@ -893,6 +988,9 @@
           render();
         });
         empty.append(icon, title, copy, button);
+      } else if (selectedBudgetId === 'erste' && selectedErsteProduct !== 'all') {
+        copy.textContent = 'Choose another product or switch to all Erste transactions.';
+        empty.append(icon, title, copy);
       } else if (selectedCategoryFilters.size) {
         copy.textContent = 'Choose different categories or clear the category filter.';
         const button = document.createElement('button');
@@ -914,11 +1012,31 @@
     }
     const header = document.createElement('div');
     header.className = 'transaction-header';
-    ['DATE', 'DESCRIPTION', 'CATEGORY', 'AMOUNT', 'ACTIONS'].forEach(label => {
-      const cell = document.createElement('span');
-      cell.textContent = label;
-      header.append(cell);
+    [
+      ['date', 'DATE'],
+      ['description', 'DESCRIPTION'],
+      ['category', 'CATEGORY'],
+      ['amount', 'AMOUNT']
+    ].forEach(([field, label]) => {
+      const button = document.createElement('button');
+      button.className = 'transaction-sort-button';
+      button.type = 'button';
+      const [activeField, direction] = selectedSort.split('-');
+      const active = activeField === field;
+      button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-label', `Sort by ${label.toLowerCase()} ${direction === 'asc' ? 'ascending' : 'descending'}`);
+      button.dataset.sortField = field;
+      const text = document.createElement('span');
+      text.textContent = label;
+      const indicator = document.createElement('span');
+      indicator.className = 'transaction-sort-indicator';
+      indicator.setAttribute('aria-hidden', 'true');
+      indicator.textContent = active ? direction === 'asc' ? '↑' : '↓' : '↕';
+      button.append(text, indicator);
+      button.addEventListener('click', () => toggleTransactionSort(field));
+      header.append(button);
     });
+    header.append(document.createElement('span'));
     el.list.append(header);
     items.forEach(item => {
       const row = document.createElement('div');
@@ -931,13 +1049,53 @@
       description.className = 'transaction-description';
       description.title = item.description;
       description.textContent = item.description;
+      const descriptionCell = document.createElement('div');
+      descriptionCell.className = 'transaction-description-cell';
+      descriptionCell.append(description);
+      if (selectedBudgetId === 'erste') {
+        const product = document.createElement('select');
+        product.className = 'transaction-product-select';
+        product.setAttribute('aria-label', `Produkt Erste dla ${item.description}`);
+        [
+          ['', 'Nieprzypisany'],
+          ['account', 'Konto'],
+          ['credit_card', 'Karta kredytowa']
+        ].forEach(([value, label]) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          option.selected = (item.product || '') === value;
+          product.append(option);
+        });
+        product.addEventListener('change', () => updateTransactionProduct(item.id, product.value));
+        descriptionCell.append(product);
+        if (item.linkedTransactionId) {
+          const linked = transactions.find(candidate => candidate.id === item.linkedTransactionId);
+          if (linked) {
+            const note = document.createElement('small');
+            note.className = 'transaction-link-note';
+            note.textContent = `Powiązano z: ${linked.description}`;
+            descriptionCell.append(note);
+          }
+        }
+      }
       const category = document.createElement('div');
-      category.className = 'transaction-category';
+      category.className = `transaction-category${item.splits && item.splits.length ? ' split-category-cell' : ''}`;
       if (item.splits && item.splits.length) {
-        const label = document.createElement('span');
-        label.className = 'split-button';
-        label.textContent = `${item.splits.length} categories`;
-        category.append(label);
+        const breakdown = document.createElement('div');
+        breakdown.className = 'split-breakdown';
+        item.splits.forEach(part => {
+          const row = document.createElement('div');
+          row.className = 'split-breakdown-row';
+          const name = document.createElement('span');
+          name.textContent = part.category;
+          const value = document.createElement('strong');
+          value.className = part.amount < 0 ? 'negative' : 'positive';
+          value.textContent = `${part.amount < 0 ? '−' : '+'}${money(Math.abs(part.amount))}`;
+          row.append(name, value);
+          breakdown.append(row);
+        });
+        category.append(breakdown);
       } else {
         const select = categorySelect(item.category);
         select.addEventListener('change', () => updateTransaction(item.id, current => ({
@@ -975,8 +1133,26 @@
       unnecessary.addEventListener('click', () => updateTransaction(item.id, current => ({
         ...current, unnecessary: !current.unnecessary
       })));
-      actions.append(split, analysis, unnecessary);
-      row.append(date, description, category, amount, actions);
+      const linkType = transactionLinkType(item);
+      if (selectedBudgetId === 'erste' && (item.linkedTransactionId || linkType)) {
+        const link = document.createElement('button');
+        link.className = 'link-transaction';
+        link.type = 'button';
+        link.textContent = item.linkedTransactionId ? 'Rozłącz' : 'Połącz';
+        link.setAttribute('aria-label', item.linkedTransactionId
+          ? `Rozłącz ${item.description}` : `Połącz ${item.description} z drugą transakcją`);
+        link.addEventListener('click', () => item.linkedTransactionId
+          ? removeTransactionLink(item.id) : openLinkDialog(item.id));
+        actions.append(link);
+      }
+      const remove = document.createElement('button');
+      remove.className = 'delete-transaction';
+      remove.type = 'button';
+      remove.textContent = 'Delete';
+      remove.setAttribute('aria-label', `Delete ${item.description}`);
+      remove.addEventListener('click', () => openDeleteDialog(item));
+      actions.append(split, analysis, unnecessary, remove);
+      row.append(date, descriptionCell, category, amount, actions);
       el.list.append(row);
     });
   }
@@ -1072,6 +1248,10 @@
 
   function targetPeriodMultiplier() {
     const { start, end } = periodRange();
+    return monthlyRangeMultiplier(start, end);
+  }
+
+  function monthlyRangeMultiplier(start, end) {
     const startParts = start.split('-').map(Number);
     const endParts = end.split('-').map(Number);
     if (startParts.length !== 3 || endParts.length !== 3 ||
@@ -1218,8 +1398,190 @@
     el.spendingGroupList.append(unassignedCard);
   }
 
+  function analysisTotals(items) {
+    const included = items.filter(item => !item.excludedFromAnalysis);
+    const income = included.reduce((sum, item) => sum + Math.max(item.amount, 0), 0);
+    const expense = included.reduce((sum, item) => sum + Math.max(-item.amount, 0), 0);
+    return { includedCount: included.length, transactionCount: items.length, income, expense, net: income - expense };
+  }
+
+  function formatDateRange(start, end) {
+    const format = value => new Intl.DateTimeFormat('pl-PL', {
+      day: 'numeric', month: 'long', year: 'numeric'
+    }).format(new Date(`${value}T12:00:00`));
+    return `${format(start)} – ${format(end)}`;
+  }
+
+  function renderSavedAnalysisList() {
+    const savedAnalyses = budgets[selectedBudgetId].savedAnalyses;
+    el.savedAnalysisList.replaceChildren();
+    if (!savedAnalyses.length) {
+      const empty = document.createElement('p');
+      empty.className = 'saved-analysis-empty';
+      empty.textContent = 'Nie zapisano jeszcze żadnej analizy dla tego budżetu.';
+      el.savedAnalysisList.append(empty);
+      return;
+    }
+
+    [...savedAnalyses].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).forEach(analysis => {
+      const totals = analysisTotals(analysis.transactions);
+      const button = document.createElement('button');
+      button.className = 'saved-analysis-item';
+      button.type = 'button';
+      button.addEventListener('click', () => openSavedAnalysis(analysis.id));
+      const details = document.createElement('span');
+      details.className = 'saved-analysis-details';
+      const range = document.createElement('strong');
+      range.textContent = selectedBudgetId === 'erste'
+        ? `${productLabel(analysis.productFilter)} · ${formatDateRange(analysis.start, analysis.end)}`
+        : formatDateRange(analysis.start, analysis.end);
+      const savedAt = document.createElement('small');
+      savedAt.textContent = `Zapisano ${new Intl.DateTimeFormat('pl-PL', {
+        dateStyle: 'short', timeStyle: 'short'
+      }).format(new Date(analysis.createdAt))}`;
+      details.append(range, savedAt);
+      const summary = document.createElement('span');
+      summary.className = 'saved-analysis-item-summary';
+      summary.textContent = `${totals.includedCount}/${totals.transactionCount} uwzględnionych · wydatki ${money(totals.expense)} · wpływy ${money(totals.income)}`;
+      button.append(details, summary);
+      el.savedAnalysisList.append(button);
+    });
+  }
+
+  function openSavedAnalysis(analysisId) {
+    const analysis = budgets[selectedBudgetId].savedAnalyses.find(item => item.id === analysisId);
+    if (!analysis) return;
+    const totals = analysisTotals(analysis.transactions);
+    el.savedAnalysisTitle.textContent = selectedBudgetId === 'erste'
+      ? `${productLabel(analysis.productFilter)} · ${formatDateRange(analysis.start, analysis.end)}`
+      : formatDateRange(analysis.start, analysis.end);
+    el.savedAnalysisSummary.replaceChildren();
+    [
+      ['Uwzględnione transakcje', `${totals.includedCount} z ${totals.transactionCount}`],
+      ['Wpływy', money(totals.income)],
+      ['Wydatki', money(totals.expense)],
+      ['Bilans', money(totals.net)],
+      ['Zapisano', new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
+        .format(new Date(analysis.createdAt))]
+    ].forEach(([label, value]) => {
+      const metric = document.createElement('div');
+      metric.className = 'saved-analysis-metric';
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      const amount = document.createElement('strong');
+      amount.textContent = value;
+      metric.append(caption, amount);
+      el.savedAnalysisSummary.append(metric);
+    });
+
+    el.savedAnalysisCategories.replaceChildren();
+    const categoryTotals = new Map();
+    const groupTotals = new Map();
+    analysis.transactions.filter(item => !item.excludedFromAnalysis).forEach(item => {
+      partsOf(item).forEach(part => {
+        if (part.amount >= 0) return;
+        const amount = Math.abs(part.amount);
+        categoryTotals.set(part.category, (categoryTotals.get(part.category) || 0) + amount);
+        const groupId = analysis.categoryGroups[part.category];
+        if (groupId) groupTotals.set(groupId, (groupTotals.get(groupId) || 0) + amount);
+      });
+    });
+    if (selectedBudgetId === 'bnp') {
+      const groupsHeading = document.createElement('h3');
+      groupsHeading.textContent = 'Wydatki według grup';
+      el.savedAnalysisCategories.append(groupsHeading);
+      const groups = analysis.groupNames.length ? analysis.groupNames : BNP_SPENDING_GROUPS;
+      const targetMultiplier = monthlyRangeMultiplier(analysis.start, analysis.end);
+      groups.forEach(group => {
+        const row = document.createElement('div');
+        row.className = 'saved-analysis-category-row';
+        const name = document.createElement('span');
+        name.textContent = group.name;
+        const values = document.createElement('span');
+        values.className = 'saved-analysis-category-values';
+        const amount = document.createElement('strong');
+        amount.textContent = money(groupTotals.get(group.id) || 0);
+        values.append(amount);
+        const target = analysis.groupTargets[group.id];
+        if (typeof target === 'number' && Number.isFinite(target)) {
+          const targetLabel = document.createElement('small');
+          targetLabel.textContent = `Cel: ${money(target * targetMultiplier)}`;
+          values.append(targetLabel);
+        }
+        row.append(name, values);
+        el.savedAnalysisCategories.append(row);
+      });
+    }
+    const categoriesHeading = document.createElement('h3');
+    categoriesHeading.textContent = 'Wydatki według kategorii';
+    el.savedAnalysisCategories.append(categoriesHeading);
+    [...categoryTotals.entries()].sort((a, b) => b[1] - a[1]).forEach(([category, amount]) => {
+      const row = document.createElement('div');
+      row.className = 'saved-analysis-category-row';
+      const name = document.createElement('span');
+      name.textContent = category;
+      const value = document.createElement('strong');
+      value.textContent = money(amount);
+      row.append(name, value);
+      el.savedAnalysisCategories.append(row);
+    });
+
+    el.savedAnalysisTransactions.replaceChildren();
+    [...analysis.transactions].sort((a, b) => b.date.localeCompare(a.date)).forEach(item => {
+      const row = document.createElement('div');
+      row.className = `saved-analysis-transaction${item.excludedFromAnalysis ? ' excluded' : ''}`;
+      const details = document.createElement('div');
+      details.className = 'saved-analysis-transaction-details';
+      const description = document.createElement('strong');
+      description.textContent = item.description;
+      const categories = document.createElement('span');
+      categories.textContent = `${item.date} · ${partsOf(item).map(part => part.category).join(', ')}`;
+      const state = document.createElement('small');
+      state.textContent = item.excludedFromAnalysis ? 'Wykluczona w chwili zapisu' : 'Uwzględniona w chwili zapisu';
+      details.append(description, categories, state);
+      const amount = document.createElement('strong');
+      amount.className = `saved-analysis-transaction-amount ${item.amount < 0 ? 'negative' : 'positive'}`;
+      amount.textContent = `${item.amount < 0 ? '−' : '+'}${money(Math.abs(item.amount))}`;
+      row.append(details, amount);
+      el.savedAnalysisTransactions.append(row);
+    });
+    el.savedAnalysisDialog.showModal();
+  }
+
+  async function saveCurrentAnalysis() {
+    const { start, end } = periodRange();
+    const analysis = {
+      id: id(),
+      start,
+      end,
+      createdAt: new Date().toISOString(),
+      productFilter: selectedBudgetId === 'erste' ? selectedErsteProduct : 'all',
+      transactions: visibleTransactions().map(item => ({
+        ...item,
+        splits: item.splits?.map(part => ({ ...part }))
+      })),
+      categoryGroups: { ...budgets[selectedBudgetId].categoryGroups },
+      groupTargets: { ...budgets[selectedBudgetId].groupTargets },
+      groupNames: BNP_SPENDING_GROUPS.map(group => ({ ...group }))
+    };
+    const savedAnalyses = [...budgets[selectedBudgetId].savedAnalyses, analysis];
+    if (await saveData(
+      transactions,
+      categories,
+      duplicateCandidates,
+      dismissedDuplicates,
+      budgets[selectedBudgetId].categoryGroups,
+      savedAnalyses
+    )) {
+      renderSavedAnalysisList();
+      showToast('Analiza została zapisana jako nowa wersja.');
+    }
+  }
+
   function render() {
     renderPeriod();
+    el.ersteProductControl.hidden = selectedBudgetId !== 'erste';
+    el.ersteProductFilter.value = selectedErsteProduct;
     const items = visibleTransactions();
     const analyzedItems = items.filter(item => !item.excludedFromAnalysis);
     const income = analyzedItems.reduce((total, item) => total + Math.max(item.amount, 0), 0);
@@ -1234,6 +1596,7 @@
     renderCashflowChart(analyzedItems);
     renderCategoryFilterOptions();
     renderTransactions(sortedTransactions(displayTransactions(filteredTransactions(items))));
+    renderSavedAnalysisList();
     renderBudgetSwitcher();
     renderDuplicateCandidates();
   }
@@ -1322,6 +1685,139 @@
   async function updateTransaction(transactionId, updater) {
     const next = transactions.map(item => item.id === transactionId ? updater(item) : item);
     if (await saveData(next, categories)) render();
+  }
+
+  function transactionLinkType(item) {
+    if (item.product === 'account' && item.amount < 0) return 'account-expense';
+    if (item.product === 'credit_card' && item.amount > 0) return 'card-inflow';
+    return null;
+  }
+
+  function openLinkDialog(transactionId) {
+    const transaction = transactions.find(item => item.id === transactionId);
+    if (!transaction || !transactionLinkType(transaction)) return;
+    activeLinkTransactionId = transactionId;
+    el.linkDialogTitle.textContent = transaction.product === 'credit_card'
+      ? 'Wybierz wydatek z konta' : 'Wybierz wpływ na kartę';
+    el.linkSearch.value = '';
+    renderLinkCandidates();
+    el.linkDialog.showModal();
+    el.linkSearch.focus();
+  }
+
+  function renderLinkCandidates() {
+    const source = transactions.find(item => item.id === activeLinkTransactionId);
+    el.linkCandidates.replaceChildren();
+    if (!source) return;
+    const sourceType = transactionLinkType(source);
+    const expectedType = sourceType === 'card-inflow' ? 'account-expense' : 'card-inflow';
+    const query = el.linkSearch.value.trim().toLocaleLowerCase('pl-PL');
+    const candidates = transactions.filter(item =>
+      item.id !== source.id && !item.linkedTransactionId &&
+      transactionLinkType(item) === expectedType &&
+      `${item.date} ${item.description} ${item.amount}`.toLocaleLowerCase('pl-PL').includes(query))
+      .sort((a, b) => b.date.localeCompare(a.date) ||
+        a.description.localeCompare(b.description, 'pl', { sensitivity: 'base' }));
+    candidates.forEach(candidate => {
+      const button = document.createElement('button');
+      button.className = 'link-candidate';
+      button.type = 'button';
+      const description = document.createElement('strong');
+      description.textContent = candidate.description;
+      const details = document.createElement('span');
+      details.textContent = `${candidate.date} · ${money(candidate.amount)}`;
+      button.append(description, details);
+      button.addEventListener('click', () => saveTransactionLink(source.id, candidate.id));
+      el.linkCandidates.append(button);
+    });
+    el.linkCandidatesEmpty.hidden = candidates.length > 0;
+  }
+
+  async function saveTransactionLink(firstId, secondId) {
+    const first = transactions.find(item => item.id === firstId);
+    const second = transactions.find(item => item.id === secondId);
+    const types = first && second
+      ? [transactionLinkType(first), transactionLinkType(second)] : [];
+    if (!first || !second || first.linkedTransactionId || second.linkedTransactionId ||
+      !types.includes('account-expense') || !types.includes('card-inflow')) {
+      showToast('Nie można połączyć tych transakcji. Sprawdź produkty i status powiązania.', true);
+      return;
+    }
+    const next = transactions.map(item => item.id === firstId
+      ? { ...item, linkedTransactionId: secondId }
+      : item.id === secondId ? { ...item, linkedTransactionId: firstId } : item);
+    if (await saveData(next, categories)) {
+      el.linkDialog.close();
+      activeLinkTransactionId = null;
+      render();
+      showToast('Transakcje zostały powiązane. Sumy analizy nie uległy zmianie.');
+    }
+  }
+
+  async function removeTransactionLink(transactionId) {
+    const transaction = transactions.find(item => item.id === transactionId);
+    if (!transaction || !transaction.linkedTransactionId) return;
+    const linkedId = transaction.linkedTransactionId;
+    const next = transactions.map(item => {
+      if (item.id !== transactionId && item.id !== linkedId) return item;
+      const updated = { ...item };
+      delete updated.linkedTransactionId;
+      return updated;
+    });
+    if (await saveData(next, categories)) {
+      render();
+      showToast('Powiązanie transakcji zostało usunięte.');
+    }
+  }
+
+  async function updateTransactionProduct(transactionId, product) {
+    const transaction = transactions.find(item => item.id === transactionId);
+    const nextProduct = ERSTE_PRODUCTS.includes(product) ? product : null;
+    if (!transaction || transaction.product === nextProduct) return;
+    const linkedId = transaction.linkedTransactionId;
+    const next = transactions.map(item => {
+      if (item.id !== transactionId && item.id !== linkedId) return item;
+      const updated = { ...item };
+      if (item.id === transactionId) updated.product = nextProduct;
+      if (linkedId) delete updated.linkedTransactionId;
+      return updated;
+    });
+    if (await saveData(next, categories)) {
+      render();
+      if (linkedId) showToast('Zmieniono produkt i usunięto nieaktualne powiązanie.');
+    }
+  }
+
+  function openDeleteDialog(transaction) {
+    pendingDeleteId = transaction.id;
+    el.deleteDescription.textContent = transaction.description;
+    el.deleteAmount.textContent = `${transaction.date} · ${money(transaction.amount)}`;
+    el.deleteDialog.showModal();
+  }
+
+  async function confirmDeleteTransaction() {
+    const transaction = transactions.find(item => item.id === pendingDeleteId);
+    if (!transaction) {
+      el.deleteDialog.close();
+      pendingDeleteId = null;
+      return;
+    }
+    el.confirmDelete.disabled = true;
+    const linkedId = transaction.linkedTransactionId;
+    const nextTransactions = transactions.filter(item => item.id !== pendingDeleteId)
+      .map(item => {
+        if (item.id !== linkedId || item.linkedTransactionId !== pendingDeleteId) return item;
+        const updated = { ...item };
+        delete updated.linkedTransactionId;
+        return updated;
+      });
+    const deleted = await saveData(nextTransactions, categories);
+    el.confirmDelete.disabled = false;
+    if (!deleted) return;
+    el.deleteDialog.close();
+    pendingDeleteId = null;
+    render();
+    showToast('Transaction deleted.');
   }
 
   function changeMonth(delta) {
@@ -1879,6 +2375,7 @@
     const seenIdentities = new Set();
     const categoryExamples = [...transactions];
     let learnedCategories = 0;
+    let matchedProducts = 0;
     const legacyByKey = new Map();
     const matchedLegacyIds = new Set();
 
@@ -1906,14 +2403,32 @@
         return;
       }
       seenIdentities.add(identity);
-      if (existingIdentities.has(identity)) return;
+      if (existingIdentities.has(identity)) {
+        const index = nextTransactions.findIndex(existing => existing.importIdentity === identity);
+        const existing = nextTransactions[index];
+        if (existing && item.product && !existing.product) {
+          nextTransactions[index] = {
+            ...existing,
+            product: item.product,
+            sourceFile: existing.sourceFile || sourceFile
+          };
+          matchedProducts += 1;
+        }
+        return;
+      }
 
       const legacyMatches = legacyByKey.get(transactionKey(item)) || [];
       const legacyMatch = legacyMatches.find(existing => !matchedLegacyIds.has(existing.id));
       if (legacyMatch) {
         matchedLegacyIds.add(legacyMatch.id);
         const index = nextTransactions.findIndex(existing => existing.id === legacyMatch.id);
-        nextTransactions[index] = { ...legacyMatch, importIdentity: identity };
+        nextTransactions[index] = {
+          ...legacyMatch,
+          importIdentity: identity,
+          sourceFile: legacyMatch.sourceFile || sourceFile,
+          ...(item.product && !legacyMatch.product ? { product: item.product } : {})
+        };
+        if (item.product && !legacyMatch.product) matchedProducts += 1;
         existingIdentities.add(identity);
         return;
       }
@@ -1930,13 +2445,14 @@
         item.categorySource = 'learned';
         learnedCategories += 1;
       }
-      imported.push(item);
-      categoryExamples.push(item);
+      const importedItem = { ...item, sourceFile };
+      imported.push(importedItem);
+      categoryExamples.push(importedItem);
       existingIdentities.add(identity);
     });
 
     nextDuplicates.push(...addedDuplicates);
-    return { nextTransactions, nextDuplicates, imported, addedDuplicates, learnedCategories };
+    return { nextTransactions, nextDuplicates, imported, addedDuplicates, learnedCategories, matchedProducts };
   }
 
   async function importFile(file) {
@@ -1949,38 +2465,72 @@
       const result = file.name.toLowerCase().endsWith('.xlsx')
         ? await parseWorkbook(await file.arrayBuffer())
         : parseTransactions(await file.text());
+      if (!result.budgetId && selectedBudgetId === 'erste') result.budgetId = 'erste';
       if (!result.imported.length) {
         const currencies = result.unsupportedCurrencies.length
           ? ` Only PLN transactions are supported; found: ${result.unsupportedCurrencies.join(', ')}.` : '';
         throw new Error(`No valid transactions were found. Check the dates, descriptions, and amounts in your file.${currencies}`);
       }
-      if (result.budgetId && !await switchBudget(result.budgetId)) return;
-      const moved = result.budgetId
-        ? await moveMatchedTransactionsToBudget(result.imported, result.budgetId) : 0;
-      const merged = mergeImportedRows(result.imported, file.name);
-      const next = [...merged.nextTransactions, ...merged.imported];
-      const nextCategories = [...new Set([...categories, ...merged.imported.map(item => item.category)])];
-      if (!await saveData(next, nextCategories, merged.nextDuplicates)) return;
-      if (merged.imported.length) {
-        const newest = merged.imported.reduce((latest, item) => item.date > latest ? item.date : latest, merged.imported[0].date);
-        selectedMonth = newest.slice(0, 7);
+      if (result.budgetId === 'erste') {
+        pendingErsteImport = { file, result };
+        el.productImportFilename.textContent = file.name;
+        el.productImportChoice.value = /0410(?=\.[^.]+$)/i.test(file.name) ? 'account' : '';
+        el.importProductDialog.showModal();
+        return;
       }
-      render();
-      const duplicates = result.imported.length - merged.imported.length;
-      showToast([
-        `${merged.imported.length} transaction${merged.imported.length === 1 ? '' : 's'} imported`,
-        duplicates ? `${duplicates} duplicate${duplicates === 1 ? '' : 's'} skipped` : '',
-        merged.addedDuplicates.length ? `${merged.addedDuplicates.length} ready to review` : '',
-        merged.learnedCategories ? `${merged.learnedCategories} categorized from your saved choices` : '',
-        moved ? `${moved} existing transaction${moved === 1 ? '' : 's'} moved to this budget` : '',
-        result.skipped ? `${result.skipped} invalid or non-PLN row${result.skipped === 1 ? '' : 's'} skipped` : ''
-      ].filter(Boolean).join(' · '));
-      openImportReview(merged.imported);
+      await completeImport(file, result, null);
     } catch (error) {
       showToast(error.message, true);
     } finally {
       el.file.value = '';
     }
+  }
+
+  async function completeImport(file, result, product) {
+    if (result.budgetId && !await switchBudget(result.budgetId)) return;
+    const importedRows = result.imported.map(item => result.budgetId === 'erste'
+      ? { ...item, product } : item);
+    const moved = result.budgetId
+      ? await moveMatchedTransactionsToBudget(importedRows, result.budgetId) : 0;
+    const merged = mergeImportedRows(importedRows, file.name);
+    const next = [...merged.nextTransactions, ...merged.imported];
+    const nextCategories = [...new Set([...categories, ...merged.imported.map(item => item.category)])];
+    if (!await saveData(next, nextCategories, merged.nextDuplicates)) return;
+    if (merged.imported.length) {
+      const newest = merged.imported.reduce((latest, item) => item.date > latest ? item.date : latest, merged.imported[0].date);
+      selectedMonth = newest.slice(0, 7);
+    }
+    render();
+    const duplicates = result.imported.length - merged.imported.length;
+    showToast([
+      `${merged.imported.length} transaction${merged.imported.length === 1 ? '' : 's'} imported`,
+      duplicates ? `${duplicates} duplicate${duplicates === 1 ? '' : 's'} skipped` : '',
+      merged.matchedProducts ? `${merged.matchedProducts} existing transaction${merged.matchedProducts === 1 ? '' : 's'} assigned to ${productLabel(product)}` : '',
+      merged.addedDuplicates.length ? `${merged.addedDuplicates.length} ready to review` : '',
+      merged.learnedCategories ? `${merged.learnedCategories} categorized from your saved choices` : '',
+      moved ? `${moved} existing transaction${moved === 1 ? '' : 's'} moved to this budget` : '',
+      result.skipped ? `${result.skipped} invalid or non-PLN row${result.skipped === 1 ? '' : 's'} skipped` : ''
+    ].filter(Boolean).join(' · '));
+    openImportReview(merged.imported);
+  }
+
+  async function confirmErsteImport() {
+    if (!pendingErsteImport) return;
+    const { file, result } = pendingErsteImport;
+    const product = ERSTE_PRODUCTS.includes(el.productImportChoice.value)
+      ? el.productImportChoice.value : null;
+    pendingErsteImport = null;
+    el.importProductDialog.close();
+    try {
+      await completeImport(file, result, product);
+    } catch (error) {
+      showToast(error.message, true);
+    }
+  }
+
+  function cancelErsteImport() {
+    pendingErsteImport = null;
+    el.importProductDialog.close();
   }
 
   function renderSplitRow(category, amount) {
@@ -2215,6 +2765,10 @@
   el.file.addEventListener('change', event => importFile(event.target.files[0]));
   el.budgetErste.addEventListener('click', () => switchBudget('erste'));
   el.budgetBnp.addEventListener('click', () => switchBudget('bnp'));
+  el.ersteProductFilter.addEventListener('change', () => {
+    selectedErsteProduct = el.ersteProductFilter.value;
+    render();
+  });
   el.previous.addEventListener('click', () => changeMonth(-1));
   el.next.addEventListener('click', () => changeMonth(1));
   el.periodSelect.addEventListener('change', () => {
@@ -2226,10 +2780,6 @@
   el.rangeEnd.value = customEnd;
   el.rangeStart.addEventListener('change', applyCustomRange);
   el.rangeEnd.addEventListener('change', applyCustomRange);
-  el.transactionSort.addEventListener('change', () => {
-    selectedSort = el.transactionSort.value;
-    renderTransactions(sortedTransactions(displayTransactions(filteredTransactions(visibleTransactions()))));
-  });
   el.hideExcluded.addEventListener('change', () => {
     hideExcluded = el.hideExcluded.checked;
     renderTransactions(sortedTransactions(displayTransactions(filteredTransactions(visibleTransactions()))));
@@ -2248,7 +2798,25 @@
     if (el.categoryFilter.open) el.categoryFilterSearch.focus();
   });
   el.closeCategoryTransactions.addEventListener('click', () => el.categoryTransactionsDialog.close());
+  el.saveAnalysis.addEventListener('click', saveCurrentAnalysis);
+  el.closeSavedAnalysis.addEventListener('click', () => el.savedAnalysisDialog.close());
+  el.cancelDelete.addEventListener('click', () => el.deleteDialog.close());
+  el.confirmDelete.addEventListener('click', confirmDeleteTransaction);
+  el.deleteDialog.addEventListener('close', () => {
+    pendingDeleteId = null;
+  });
   el.closeImportReview.addEventListener('click', () => el.importReviewDialog.close());
+  el.confirmProductImport.addEventListener('click', confirmErsteImport);
+  el.closeProductImport.addEventListener('click', cancelErsteImport);
+  el.cancelProductImport.addEventListener('click', cancelErsteImport);
+  el.importProductDialog.addEventListener('close', () => {
+    pendingErsteImport = null;
+  });
+  el.linkSearch.addEventListener('input', renderLinkCandidates);
+  el.closeLinkDialog.addEventListener('click', () => el.linkDialog.close());
+  el.linkDialog.addEventListener('close', () => {
+    activeLinkTransactionId = null;
+  });
   el.skipImportReview.addEventListener('click', () => {
     pendingImportReview = [];
     el.importReviewDialog.close();
